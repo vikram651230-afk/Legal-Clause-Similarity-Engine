@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Legal Clause Similarity Engine</title>
+<style>
+  :root{--bg:#f6f7fb;--card:#fff;--text:#1b2133;--muted:#6b7385;--line:#e3e6ef;--accent:#2a4bd7;--accent2:#e8edff;--warn:#fff4e0;--warnt:#8a5a00;--good:#1f9d62}
+  @media (prefers-color-scheme:dark){:root{--bg:#10131c;--card:#181c28;--text:#e8ebf5;--muted:#98a1b8;--line:#2a3042;--accent:#7b97ff;--accent2:#1f2745;--warn:#3a2d10;--warnt:#f2c46d;--good:#4cd19a}}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--text);line-height:1.5}
+  header{padding:28px 20px 8px;max-width:960px;margin:auto}
+  h1{margin:0;font-size:26px}
+  .sub{color:var(--muted);margin-top:4px}
+  main{max-width:960px;margin:auto;padding:12px 20px 60px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px;margin-bottom:16px}
+  textarea{width:100%;min-height:110px;resize:vertical;padding:12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--text);font:inherit}
+  textarea:focus,select:focus{outline:2px solid var(--accent);outline-offset:1px}
+  .row{display:flex;gap:14px;flex-wrap:wrap;align-items:flex-end;margin-top:12px}
+  label{font-size:13px;color:var(--muted);display:block;margin-bottom:4px}
+  select,input[type=number]{padding:9px 10px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--text);font:inherit}
+  button{cursor:pointer;border:0;border-radius:10px;padding:11px 22px;font:inherit;font-weight:600;background:var(--accent);color:#fff}
+  button:disabled{opacity:.6;cursor:wait}
+  .chips{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+  .chip{background:var(--accent2);color:var(--accent);border:0;padding:6px 12px;border-radius:999px;font-size:13px;font-weight:500}
+  .stats{display:flex;gap:18px;flex-wrap:wrap;font-size:13px;color:var(--muted);margin-top:10px}
+  .stats b{color:var(--text)}
+  .warn{background:var(--warn);color:var(--warnt);padding:10px 14px;border-radius:10px;margin-bottom:12px;font-size:14px}
+  .res{border-top:1px solid var(--line);padding:14px 0}
+  .res:first-child{border-top:0;padding-top:0}
+  .top{display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap}
+  .rank{font-weight:700;color:var(--accent)}
+  .tag{background:var(--accent2);color:var(--accent);padding:2px 10px;border-radius:999px;font-size:12px;font-weight:600}
+  .bar{height:6px;border-radius:4px;background:var(--line);margin:8px 0;overflow:hidden}
+  .bar>i{display:block;height:100%;background:var(--good)}
+  .txt{white-space:pre-wrap;font-size:14.5px;max-height:7.5em;overflow:hidden;position:relative}
+  .txt.open{max-height:none}
+  .more{background:none;color:var(--accent);padding:4px 0;font-size:13px}
+  .empty{color:var(--muted);text-align:center;padding:20px}
+  .err{color:#d33}
+</style>
+</head>
+<body>
+<header>
+  <h1>⚖️ Legal Clause Similarity Engine</h1>
+  <div class="sub">Paste a clause, sentence or paragraph and retrieve the most similar clauses from the dataset.</div>
+</header>
+<main>
+  <section class="card">
+    <textarea id="q" placeholder="e.g. The tenant may terminate the agreement by providing thirty days written notice."></textarea>
+    <div class="chips" id="samples"></div>
+    <div class="row">
+      <div><label for="k">Top-K</label><input id="k" type="number" min="1" max="50" value="5" style="width:80px"></div>
+      <div><label for="t">Clause type</label><select id="t"><option value="">All types</option></select></div>
+      <button id="go">Find similar clauses</button>
+    </div>
+    <div class="stats" id="stats"></div>
+  </section>
+  <section class="card" id="out" hidden></section>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const samples=[
+  ["Termination","The tenant may terminate the agreement by providing thirty days written notice."],
+  ["Confidentiality","The receiving party shall keep all confidential information secret and shall not disclose it to any third party."],
+  ["Payment","The client shall pay all invoices within thirty days of the date of receipt."],
+  ["Compliance","The company shall comply with all applicable laws, rules and regulations."],
+  ["Off-topic test","The spacecraft must maintain a safe operating altitude."]
+];
+samples.forEach(([n,t])=>{const b=document.createElement("button");b.className="chip";b.textContent=n;b.onclick=()=>{$("q").value=t;search()};$("samples").appendChild(b)});
+const esc=s=>s.replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+
+async function init(){
+  try{
+    const [h,c]=await Promise.all([fetch("/api/health").then(r=>r.json()),fetch("/api/clause-types").then(r=>r.json())]);
+    $("stats").innerHTML=`<span><b>${h.clauses.toLocaleString()}</b> clauses</span><span><b>${h.vocab_size.toLocaleString()}</b> vocabulary</span><span><b>${h.vector_size}</b>-d Word2Vec</span><span><b>${h.clause_types}</b> clause types</span>`;
+    c.clause_types.forEach(t=>{const o=document.createElement("option");o.value=t;o.textContent=t;$("t").appendChild(o)});
+  }catch(e){$("stats").innerHTML='<span class="err">API not reachable</span>'}
+}
+
+async function search(){
+  const query=$("q").value.trim();
+  if(query.length<3){return}
+  const btn=$("go");btn.disabled=true;btn.textContent="Searching…";
+  try{
+    const r=await fetch("/api/search",{method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({query,top_k:+$("k").value||5,clause_type:$("t").value||null})});
+    if(!r.ok)throw new Error((await r.json()).detail?.[0]?.msg||"Request failed");
+    render(await r.json());
+  }catch(e){$("out").hidden=false;$("out").innerHTML=`<div class="err">${esc(e.message)}</div>`}
+  btn.disabled=false;btn.textContent="Find similar clauses";
+}
+
+function render(d){
+  const o=$("out");o.hidden=false;
+  let h=`<div class="stats" style="margin:0 0 12px"><span>Vocabulary coverage: <b>${Math.round(d.vocab_coverage*100)}%</b></span><span>${d.known_tokens}/${d.tokens} known words</span><span><b>${d.results.length}</b> results</span></div>`;
+  if(d.warning)h+=`<div class="warn">⚠️ ${esc(d.warning)}</div>`;
+  if(!d.results.length)h+=`<div class="empty">No matching clauses found.</div>`;
+  d.results.forEach(r=>{
+    const pct=Math.max(0,Math.min(100,r.similarity_score*100)).toFixed(1);
+    h+=`<div class="res"><div class="top"><span><span class="rank">#${r.rank}</span> &nbsp;<span class="tag">${esc(r.clause_type)}</span></span><b>${pct}%</b></div>
+    <div class="bar"><i style="width:${pct}%"></i></div>
+    <div class="txt">${esc(r.clause_text)}</div>
+    ${r.clause_text.length>380?'<button class="more" onclick="this.previousElementSibling.classList.toggle(\'open\');this.textContent=this.textContent===\'Show more\'?\'Show less\':\'Show more\'">Show more</button>':''}</div>`;
+  });
+  o.innerHTML=h;
+}
+$("go").onclick=search;
+$("q").addEventListener("keydown",e=>{if(e.key==="Enter"&&(e.ctrlKey||e.metaKey))search()});
+init();
+</script>
+</body>
+</html>
